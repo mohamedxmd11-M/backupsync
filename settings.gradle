@@ -1,0 +1,2 @@
+rootProject.name = "BackupSync"
+include ':app'
