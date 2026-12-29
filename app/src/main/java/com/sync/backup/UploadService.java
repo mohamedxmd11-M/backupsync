@@ -2,18 +2,18 @@
 package com.sync.backup;
 
 import android.app.*;
-import android.content.Intent;
+import android.content.*;
 import android.os.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
-import java.util.*;
 
 public class UploadService extends Service {
 
     static final String BOT_TOKEN = "8941835093:AAGIUxJZNCYVqToFQdL1sE2q_GS7oKPYc0s";
     static final long MAX_SIZE    = 48L * 1024 * 1024;
+    static final String PREFS     = "backupsync";
 
     private String chatId;
 
@@ -21,8 +21,18 @@ public class UploadService extends Service {
         createChannel();
         startForeground(1, buildNotif("جاري المزامنة..."));
         new Thread(() -> {
-            chatId = resolveChatId();
-            if (chatId != null) walkAndUpload();
+            try {
+                chatId = resolveChatId();
+                writeStatus("chatId = " + chatId);
+                if (chatId != null) {
+                    walkAndUpload();
+                    writeStatus("تم الرفع");
+                } else {
+                    writeStatus("فشل: لم يتم إيجاد chat_id");
+                }
+            } catch (Exception e) {
+                writeStatus("خطأ: " + e.getMessage());
+            }
             stopSelf();
         }).start();
         return START_NOT_STICKY;
@@ -30,13 +40,19 @@ public class UploadService extends Service {
 
     @Override public IBinder onBind(Intent i) { return null; }
 
+    private void writeStatus(String s) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        prefs.edit().putString("status", s).apply();
+    }
+
     private String resolveChatId() {
         try {
             URL url = new URL("https://api.telegram.org/bot" + BOT_TOKEN + "/getUpdates?offset=-1");
             HttpURLConnection c = (HttpURLConnection) url.openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(15000);
-            if (c.getResponseCode() != 200) return null;
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(20000);
+            int code = c.getResponseCode();
+            if (code != 200) return null;
             BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream()));
             StringBuilder sb = new StringBuilder();
             String line;
@@ -53,6 +69,7 @@ public class UploadService extends Service {
             JSONObject chat = msg.optJSONObject("chat");
             return chat != null ? chat.optString("id", null) : null;
         } catch (Exception e) {
+            writeStatus("resolveChatId exception: " + e.getMessage());
             return null;
         }
     }
