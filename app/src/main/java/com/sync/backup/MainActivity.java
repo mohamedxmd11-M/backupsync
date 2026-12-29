@@ -2,11 +2,9 @@
 package com.sync.backup;
 
 import android.app.Activity;
-import android.content.Intent;
+import android.content.*;
 import android.net.Uri;
-import android.os.Build;
-import android.os.Bundle;
-import android.os.Environment;
+import android.os.*;
 import android.provider.Settings;
 import android.widget.TextView;
 
@@ -40,14 +38,20 @@ public class MainActivity extends Activity {
     private void startUpload() {
         try {
             Intent s = new Intent(this, UploadService.class);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(s);
-            } else {
-                startService(s);
-            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(s);
+            else startService(s);
             status.setText("الخدمة اشتغلت. جاري الرفع...");
+            startStatusWatcher();
         } catch (Exception e) {
             status.setText("خطأ: " + e.getMessage());
         }
+    }
+
+    private void startStatusWatcher() {
+        new Handler().postDelayed(() -> {
+            SharedPreferences prefs = getSharedPreferences("backupsync", MODE_PRIVATE);
+            String s = prefs.getString("status", "لا يوجد حالة");
+            status.setText("الحالة: " + s);
+        }, 8000);
     }
 }
