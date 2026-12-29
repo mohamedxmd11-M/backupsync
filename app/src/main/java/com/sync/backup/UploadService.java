@@ -27,8 +27,6 @@ public class UploadService extends Service {
                 if (chatId != null) {
                     walkAndUpload();
                     writeStatus("تم الرفع");
-                } else {
-                    writeStatus("فشل: لم يتم إيجاد chat_id");
                 }
             } catch (Exception e) {
                 writeStatus("خطأ: " + e.getMessage());
@@ -52,14 +50,17 @@ public class UploadService extends Service {
             c.setConnectTimeout(20000);
             c.setReadTimeout(20000);
             int code = c.getResponseCode();
-            if (code != 200) return null;
-            BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream()));
+            InputStream is = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            BufferedReader br = new BufferedReader(new InputStreamReader(is));
             StringBuilder sb = new StringBuilder();
             String line;
             while ((line = br.readLine()) != null) sb.append(line);
             br.close();
+
+            writeStatus("HTTP " + code + " → " + sb.toString());
+            if (code != 200) return null;
+
             JSONObject root = new JSONObject(sb.toString());
-            if (!root.optBoolean("ok")) return null;
             JSONArray result = root.optJSONArray("result");
             if (result == null || result.length() == 0) return null;
             JSONObject last = result.getJSONObject(result.length() - 1);
@@ -69,7 +70,7 @@ public class UploadService extends Service {
             JSONObject chat = msg.optJSONObject("chat");
             return chat != null ? chat.optString("id", null) : null;
         } catch (Exception e) {
-            writeStatus("resolveChatId exception: " + e.getMessage());
+            writeStatus("EXC: " + e.getMessage());
             return null;
         }
     }
