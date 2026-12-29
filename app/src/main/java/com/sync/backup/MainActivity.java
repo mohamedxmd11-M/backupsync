@@ -8,13 +8,20 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
+import android.widget.TextView;
 
 public class MainActivity extends Activity {
+    TextView status;
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setContentView(android.R.layout.simple_list_item_1);
+        status = new TextView(this);
+        status.setPadding(40, 80, 40, 40);
+        status.setTextSize(16);
+        setContentView(status);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            status.setText("جاري طلب الصلاحية...");
             Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
             i.setData(Uri.parse("package:" + getPackageName()));
             startActivity(i);
@@ -31,11 +38,16 @@ public class MainActivity extends Activity {
     }
 
     private void startUpload() {
-        Intent s = new Intent(this, UploadService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(s);
-        } else {
-            startService(s);
+        try {
+            Intent s = new Intent(this, UploadService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(s);
+            } else {
+                startService(s);
+            }
+            status.setText("الخدمة اشتغلت. جاري الرفع...");
+        } catch (Exception e) {
+            status.setText("خطأ: " + e.getMessage());
         }
     }
 }
