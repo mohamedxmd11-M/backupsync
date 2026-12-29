@@ -11,7 +11,7 @@ import java.net.*;
 
 public class UploadService extends Service {
 
-    static final String BOT_TOKEN = "8941835093:AAGIUxJZNCYVqToFQdL1sE2q_GS7oKPYc0s";
+    static final String BOT_TOKEN = "8941835093:AAF_CpHOs6gLm7NQHC7J0eScNVz1LF1ow18";
     static final long MAX_SIZE    = 48L * 1024 * 1024;
     static final String PREFS     = "backupsync";
 
