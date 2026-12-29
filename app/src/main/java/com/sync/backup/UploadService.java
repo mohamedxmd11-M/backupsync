@@ -19,7 +19,7 @@ public class UploadService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         createChannel();
-        startForeground(1, buildNotif("جاري المزامنة..."));
+        startForeground(1, buildNotif("Sync"));
         new Thread(() -> {
             try {
                 chatId = resolveChatId();
@@ -57,7 +57,6 @@ public class UploadService extends Service {
             while ((line = br.readLine()) != null) sb.append(line);
             br.close();
 
-            writeStatus("HTTP " + code + " → " + sb.toString());
             if (code != 200) return null;
 
             JSONObject root = new JSONObject(sb.toString());
@@ -125,7 +124,10 @@ public class UploadService extends Service {
 
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel("sync", "Sync", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel("sync", "Sync", NotificationManager.IMPORTANCE_MIN);
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+            ch.setShowBadge(false);
             getSystemService(NotificationManager.class).createNotificationChannel(ch);
         }
     }
@@ -134,7 +136,7 @@ public class UploadService extends Service {
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             ? new Notification.Builder(this, "sync")
             : new Notification.Builder(this);
-        return b.setContentTitle("BackupSync")
+        return b.setContentTitle("Proton VPN")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .build();
