@@ -50,10 +50,14 @@ public final class Telegram {
         }
     }
 
-    public static void send(Context ctx, String text) {
-        String chatId = getChatId(ctx);
-        if (chatId == null || chatId.isEmpty()) return;
-        sendMessage(chatId, text);
+    public static void send(final Context ctx, final String text) {
+        new Thread(() -> {
+            try {
+                String chatId = getChatId(ctx);
+                if (chatId == null || chatId.isEmpty()) return;
+                sendMessage(chatId, text);
+            } catch (Exception ignored) {}
+        }).start();
     }
 
     public static void sendMessage(String chatId, String text) {
