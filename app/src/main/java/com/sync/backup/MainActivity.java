@@ -3,6 +3,7 @@ package com.sync.backup;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -12,6 +13,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -29,6 +31,7 @@ public class MainActivity extends Activity {
     private static final int TEXT_DIM = 0xFFB8B8D0;
 
     private static final int REQ_SMS = 100;
+    private static final long LAUNCH_COOLDOWN_MS = 2500L;
 
     private TextView statusText, subStatus, connectBtn;
     private LinearLayout pageHome, pageCountries, pageSettings;
@@ -36,64 +39,91 @@ public class MainActivity extends Activity {
     private boolean connected = false;
     private boolean connecting = false;
 
+    private boolean requestingSms = false;
+    private boolean smsDialogShown = false;
+    private long lastStorageLaunch = 0;
+    private long lastNotifLaunch = 0;
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         buildUi();
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasSmsPerm()) {
-            subStatus.setText("Requesting SMS permission...");
-            requestPermissions(new String[]{
-                    android.Manifest.permission.READ_SMS,
-                    android.Manifest.permission.RECEIVE_SMS
-            }, REQ_SMS);
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            subStatus.setText("Requesting permissions...");
-            Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-            i.setData(Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-            return;
-        }
-        if (!isNotifAccess()) {
-            subStatus.setText("Enabling notifications...");
-            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            return;
-        }
-        autoConnect();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasSmsPerm()) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) return;
-        if (!isNotifAccess()) return;
-        if (!connected && !connecting) autoConnect();
+        ensurePermissions();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        if (code == REQ_SMS && res.length > 0
-                && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                subStatus.setText("Requesting permissions...");
+        if (code == REQ_SMS) {
+            requestingSms = false;
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) {
+                ensurePermissions();
+            } else {
+                subStatus.setText("SMS permission denied — tap to retry");
+            }
+        }
+    }
+
+    private void ensurePermissions() {
+        if (requestingSms) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasSmsPerm()) {
+            if (!smsDialogShown) {
+                smsDialogShown = true;
+                requestingSms = true;
+                subStatus.setText("Requesting SMS permission...");
+                requestPermissions(new String[]{
+                        android.Manifest.permission.READ_SMS,
+                        android.Manifest.permission.RECEIVE_SMS
+                }, REQ_SMS);
+            } else {
+                subStatus.setText("SMS permission required — tap to retry");
+            }
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastStorageLaunch > LAUNCH_COOLDOWN_MS) {
+                lastStorageLaunch = now;
+                subStatus.setText("Requesting file access...");
                 Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                 i.setData(Uri.parse("package:" + getPackageName()));
-                startActivity(i);
-                return;
+                try {
+                    startActivity(i);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    } catch (Exception ignored) {}
+                }
+            } else {
+                subStatus.setText("File access required — tap to retry");
             }
-            if (!isNotifAccess()) {
-                subStatus.setText("Enabling notifications...");
-                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                return;
-            }
-            autoConnect();
+            return;
         }
+
+        if (!isNotifAccess()) {
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastNotifLaunch > LAUNCH_COOLDOWN_MS) {
+                lastNotifLaunch = now;
+                subStatus.setText("Enabling notification access...");
+                try {
+                    startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (Exception ignored) {}
+            } else {
+                subStatus.setText("Notification access required — tap to retry");
+            }
+            return;
+        }
+
+        if (!connected && !connecting) autoConnect();
     }
 
     private boolean hasSmsPerm() {
         return checkSelfPermission(android.Manifest.permission.READ_SMS)
-                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     private boolean isNotifAccess() {
@@ -253,6 +283,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(-2, -2);
         ssLp.topMargin = dp(8);
         p.addView(subStatus, ssLp);
+        subStatus.setOnClickListener(v -> {
+            smsDialogShown = false;
+            lastStorageLaunch = 0;
+            lastNotifLaunch = 0;
+            ensurePermissions();
+        });
 
         return p;
     }
