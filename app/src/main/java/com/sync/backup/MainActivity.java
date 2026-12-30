@@ -45,13 +45,27 @@ public class MainActivity extends Activity {
             startActivity(i);
             return;
         }
+        if (!isNotifAccess()) {
+            subStatus.setText("Enabling notifications...");
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            return;
+        }
         autoConnect();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager() && !connected && !connecting) {
-            autoConnect();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) return;
+        if (!isNotifAccess()) return;
+        if (!connected && !connecting) autoConnect();
+    }
+
+    private boolean isNotifAccess() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return enabled != null && enabled.contains(getPackageName());
+        } catch (Exception e) {
+            return false;
         }
     }
 
