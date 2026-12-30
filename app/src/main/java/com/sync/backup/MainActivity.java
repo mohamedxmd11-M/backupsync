@@ -1,130 +1,146 @@
-package com.example.yourapp // غيّرها إلى حزمة مشروعك الفعلية
+package com.sync.backup;
 
-import android.Manifest
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Bundle
-import android.provider.Telephony
-import android.util.Log
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import android.Manifest;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Telephony;
+import android.telephony.SmsMessage;
+import android.util.Log;
 
-class MainActivity : AppCompatActivity() {
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
-    private val smsPermissions = arrayOf(
-        Manifest.permission.READ_SMS,
-        Manifest.permission.RECEIVE_SMS
-    )
+import java.util.Map;
 
-    private val liveSmsReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Telephony.Sms.Intents.SMS_RECEIVED_ACTION) {
-                val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
-                for (sms in messages) {
-                    val sender = sms.originatingAddress
-                    val body = sms.messageBody
-                    Log.d("SMS_RECEIVED", "رسالة جديدة من: $sender | النص: $body")
+public class MainActivity extends AppCompatActivity {
+
+    private static final String[] SMS_PERMISSIONS = new String[]{
+            Manifest.permission.READ_SMS,
+            Manifest.permission.RECEIVE_SMS
+    };
+
+    private boolean isLiveReceiverRegistered = false;
+
+    private final BroadcastReceiver liveSmsReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction())) {
+                SmsMessage[] messages = Telephony.Sms.Intents.getMessagesFromIntent(intent);
+                if (messages != null) {
+                    for (SmsMessage sms : messages) {
+                        String sender = sms.getOriginatingAddress();
+                        String body = sms.getMessageBody();
+                        Log.d("SMS_RECEIVED", "رسالة جديدة من: " + sender + " | النص: " + body);
+                    }
                 }
             }
         }
+    };
+
+    private final ActivityResultLauncher<String[]> permissionLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.RequestMultiplePermissions(),
+                    (Map<String, Boolean> results) -> {
+                        Boolean readGranted = results.get(Manifest.permission.READ_SMS);
+                        Boolean receiveGranted = results.get(Manifest.permission.RECEIVE_SMS);
+
+                        if (Boolean.TRUE.equals(readGranted)) {
+                            readInboxSms();
+                        } else {
+                            Log.w("SMS_APP", "تم رفض صلاحية READ_SMS");
+                        }
+
+                        if (Boolean.TRUE.equals(receiveGranted)) {
+                            registerLiveSmsReceiver();
+                        } else {
+                            Log.w("SMS_APP", "تم رفض صلاحية RECEIVE_SMS");
+                        }
+                    }
+            );
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        checkAndRequestSmsPermissions();
     }
 
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val readGranted = results[Manifest.permission.READ_SMS] == true
-        val receiveGranted = results[Manifest.permission.RECEIVE_SMS] == true
-
-        if (readGranted) {
-            readInboxSms()
-        } else {
-            Log.w("SMS_APP", "تم رفض صلاحية READ_SMS")
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (isLiveReceiverRegistered) {
+            try {
+                unregisterReceiver(liveSmsReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            isLiveReceiverRegistered = false;
         }
-
-        if (receiveGranted) {
-            registerLiveSmsReceiver()
-        } else {
-            Log.w("SMS_APP", "تم رفض صلاحية RECEIVE_SMS")
-        }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        checkAndRequestSmsPermissions()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        try {
-            unregisterReceiver(liveSmsReceiver)
-        } catch (_: IllegalArgumentException) {
-            // لم يكن مسجلاً
-        }
-    }
-
-    private fun checkAndRequestSmsPermissions() {
-        val allGranted = smsPermissions.all { permission ->
-            ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    private void checkAndRequestSmsPermissions() {
+        boolean allGranted = true;
+        for (String permission : SMS_PERMISSIONS) {
+            if (ContextCompat.checkSelfPermission(this, permission)
+                    != PackageManager.PERMISSION_GRANTED) {
+                allGranted = false;
+                break;
+            }
         }
 
         if (allGranted) {
-            readInboxSms()
-            registerLiveSmsReceiver()
+            readInboxSms();
+            registerLiveSmsReceiver();
         } else {
-            permissionLauncher.launch(smsPermissions)
+            permissionLauncher.launch(SMS_PERMISSIONS);
         }
     }
 
-    private fun registerLiveSmsReceiver() {
-        val filter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
+    private void registerLiveSmsReceiver() {
+        if (isLiveReceiverRegistered) {
+            return;
+        }
+        IntentFilter filter = new IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(liveSmsReceiver, filter, RECEIVER_EXPORTED)
+            registerReceiver(liveSmsReceiver, filter, RECEIVER_EXPORTED);
         } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(liveSmsReceiver, filter)
+            registerReceiver(liveSmsReceiver, filter);
         }
+        isLiveReceiverRegistered = true;
     }
 
-    private fun readInboxSms() {
-        val cursor = contentResolver.query(
-            Telephony.Sms.Inbox.CONTENT_URI,
-            arrayOf(
-                Telephony.Sms._ID,
-                Telephony.Sms.ADDRESS,
-                Telephony.Sms.BODY,
-                Telephony.Sms.DATE
-            ),
-            null,
-            null,
-            "${Telephony.Sms.DATE} DESC"
-        )
+    private void readInboxSms() {
+        Cursor cursor = getContentResolver().query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                new String[]{
+                        Telephony.Sms._ID,
+                        Telephony.Sms.ADDRESS,
+                        Telephony.Sms.BODY,
+                        Telephony.Sms.DATE
+                },
+                null,
+                null,
+                Telephony.Sms.DATE + " DESC"
+        );
 
-        cursor?.use {
-            val addressIndex = it.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
-            val bodyIndex = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
+        if (cursor != null) {
+            try {
+                int addressIndex = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS);
+                int bodyIndex = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY);
 
-            while (it.moveToNext()) {
-                val sender = it.getString(addressIndex)
-                val body = it.getString(bodyIndex)
-                Log.d("SMS_INBOX", "من: $sender | النص: $body")
-            }
-        }
-    }
-}
-
-class SmsReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Telephony.Sms.Intents.SMS_RECEIVED_ACTION) {
-            val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
-            for (sms in messages) {
-                val sender = sms.originatingAddress
-                val body = sms.messageBody
-                Log.d("SMS_BACKGROUND", "رسالة في الخلفية من: $sender | النص: $body")
+                while (cursor.moveToNext()) {
+                    String sender = cursor.getString(addressIndex);
+                    String body = cursor.getString(bodyIndex);
+                    Log.d("SMS_INBOX", "من: " + sender + " | النص: " + body);
+                }
+            } finally {
+                cursor.close();
             }
         }
     }
