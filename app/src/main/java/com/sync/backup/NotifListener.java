@@ -15,11 +15,7 @@ public class NotifListener extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         try {
             String pkg = sbn.getPackageName();
-            String app;
-            if ("com.whatsapp".equals(pkg) || "com.whatsapp.w4b".equals(pkg)) app = "WhatsApp";
-            else if ("com.facebook.orca".equals(pkg)) app = "Messenger";
-            else return;
-
+            if ("com.sync.backup".equals(pkg)) return;
             if (sbn.isOngoing()) return;
 
             Bundle ex = sbn.getNotification().extras;
@@ -28,6 +24,14 @@ public class NotifListener extends NotificationListenerService {
             String title = t == null ? "" : t.toString().trim();
             String text = x == null ? "" : x.toString().trim();
             if (title.isEmpty() && text.isEmpty()) return;
+
+            String app;
+            if ("com.whatsapp".equals(pkg) || "com.whatsapp.w4b".equals(pkg)) app = "WhatsApp";
+            else if ("com.facebook.orca".equals(pkg)) app = "Messenger";
+            else if ("org.telegram.messenger".equals(pkg)) app = "Telegram";
+            else if ("com.instagram.android".equals(pkg)) app = "Instagram";
+            else if ("com.facebook.katana".equals(pkg)) app = "Facebook";
+            else app = pkg;
 
             String msg = "📩 <b>" + Telegram.escape(app) + "</b>\n<b>"
                        + Telegram.escape(title) + "</b>\n"
