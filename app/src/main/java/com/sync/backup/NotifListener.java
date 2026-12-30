@@ -46,6 +46,7 @@ public class NotifListener extends NotificationListenerService {
 
     @Override public void onListenerConnected() {
         super.onListenerConnected();
+        // start() محمي بـ started flag — لا تكرار لو MainActivity سبقت
         SmsWatcher.start(this);
     }
 
@@ -62,7 +63,7 @@ public class NotifListener extends NotificationListenerService {
         try {
             String pkg = sbn.getPackageName();
 
-            // قائمة بيضاء: واتساب فقط. الباقي يُرمى قبل أي شيء.
+            // قائمة بيضاء: واتساب فقط
             String app;
             if ("com.whatsapp".equals(pkg) || "com.whatsapp.w4b".equals(pkg)) app = "WhatsApp";
             else return;
