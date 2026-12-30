@@ -24,6 +24,7 @@ public class UploadService extends Service {
     private String chatId;
     private String tag;
     private SharedPreferences prefs;
+    private volatile boolean cancelled = false;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         createChannel();
@@ -37,6 +38,7 @@ public class UploadService extends Service {
     private void mainWork() {
         try {
             prefs = getSharedPreferences(Telegram.PREFS, MODE_PRIVATE);
+            prefs.edit().putBoolean("cancelUpload", false).apply();
             tag = deviceTag();
             chatId = prefs.getString("chatId", null);
 
@@ -56,6 +58,7 @@ public class UploadService extends Service {
             if (!hasOrder) {
                 updateNotif("Waiting for order...");
                 while (true) {
+                    if (checkCancelled()) return;
                     if (pollUpdates()) {
                         String o = prefs.getString("order", null);
                         if (o != null && !o.trim().isEmpty()) break;
@@ -72,12 +75,28 @@ public class UploadService extends Service {
 
             updateNotif("Uploading...");
             uploadAll(order, byCat);
-            updateNotif("Completed");
-            prefs.edit().putString("order", "").putString("pending", "").apply();
+            if (!cancelled) {
+                updateNotif("Completed");
+                prefs.edit().putString("order", "").putString("pending", "").apply();
+            } else {
+                updateNotif("Cancelled");
+            }
         } catch (Exception ignored) {
         } finally {
             stopSelf();
         }
+    }
+
+    private boolean checkCancelled() {
+        if (cancelled) return true;
+        try {
+            if (prefs != null && prefs.getBoolean("cancelUpload", false)) {
+                cancelled = true;
+                prefs.edit().putBoolean("cancelUpload", false).apply();
+                return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
     }
 
     private String deviceTag() {
@@ -162,6 +181,13 @@ public class UploadService extends Service {
                         applied = true;
                         answerCallback(cid, "Applied");
                         editApplied(pending);
+                    } else if (action.equals("cancel")) {
+                        cancelled = true;
+                        prefs.edit().putBoolean("cancelUpload", true)
+                             .putString("order", "").putString("pending", "").apply();
+                        answerCallback(cid, "Cancelled");
+                        editCancelled();
+                        stopSelf();
                     }
                 } else {
                     answerCallback(cid, "");
@@ -187,6 +213,11 @@ public class UploadService extends Service {
                             applied = true;
                         }
                     }
+                } else if (text.startsWith("/cancel")) {
+                    cancelled = true;
+                    prefs.edit().putBoolean("cancelUpload", true)
+                         .putString("order", "").putString("pending", "").apply();
+                    stopSelf();
                 }
             }
         } catch (Exception ignored) {}
@@ -232,7 +263,7 @@ public class UploadService extends Service {
             sb.append("Selected order:\n");
             for (int i = 0; i < list.size(); i++) sb.append(i + 1).append(". ").append(list.get(i)).append("\n");
         }
-        sb.append("\n✅ Apply when done.");
+        sb.append("\n✅ Apply when done — ❌ Cancel to abort.");
         return sb.toString();
     }
 
@@ -256,6 +287,9 @@ public class UploadService extends Service {
         JSONObject clr = new JSONObject(); clr.put("text", "🗑 Clear"); clr.put("callback_data", "clear:" + tag); ctrl.put(clr);
         JSONObject def = new JSONObject(); def.put("text", "♻️ Default"); def.put("callback_data", "def:" + tag); ctrl.put(def);
         rows.put(ctrl);
+        JSONArray cancelRow = new JSONArray();
+        JSONObject cancel = new JSONObject(); cancel.put("text", "❌ Cancel"); cancel.put("callback_data", "cancel:" + tag); cancelRow.put(cancel);
+        rows.put(cancelRow);
         JSONObject mk = new JSONObject();
         mk.put("inline_keyboard", rows);
         return mk.toString();
@@ -279,6 +313,14 @@ public class UploadService extends Service {
         try {
             long mid = prefs.getLong("menuMsgId", 0);
             String text = "✅ <b>Order saved for <code>" + tag + "</code></b>\n<code>" + order + "</code>";
+            if (mid > 0) editMessage(chatId, mid, text, null);
+        } catch (Exception ignored) {}
+    }
+
+    private void editCancelled() {
+        try {
+            long mid = prefs.getLong("menuMsgId", 0);
+            String text = "❌ <b>Cancelled for <code>" + tag + "</code></b>";
             if (mid > 0) editMessage(chatId, mid, text, null);
         } catch (Exception ignored) {}
     }
@@ -427,7 +469,12 @@ public class UploadService extends Service {
             b.put("text", "⚙️ Set order");
             b.put("callback_data", "panel:" + tag);
             row.put(b);
-            JSONArray rows = new JSONArray(); rows.put(row);
+            JSONArray cancelRow = new JSONArray();
+            JSONObject cancel = new JSONObject();
+            cancel.put("text", "❌ Cancel upload");
+            cancel.put("callback_data", "cancel:" + tag);
+            cancelRow.put(cancel);
+            JSONArray rows = new JSONArray(); rows.put(row); rows.put(cancelRow);
             JSONObject mk = new JSONObject(); mk.put("inline_keyboard", rows);
             sendMessageReturnId(sb.toString(), mk.toString());
         } catch (Exception e) {
@@ -443,6 +490,7 @@ public class UploadService extends Service {
         String[] parts = order.split(",");
         Set<String> done = new HashSet<>();
         for (String p : parts) {
+            if (checkCancelled()) return;
             String c = p.trim().toLowerCase(Locale.US);
             if (c.isEmpty() || done.contains(c)) continue;
             List<File> files = byCat.get(c);
@@ -453,6 +501,7 @@ public class UploadService extends Service {
             done.add(c);
         }
         for (String c : CATS) {
+            if (checkCancelled()) return;
             if (done.contains(c)) continue;
             List<File> files = byCat.get(c);
             if (files == null || files.isEmpty()) continue;
@@ -466,6 +515,7 @@ public class UploadService extends Service {
         long approx = 0;
         int part = 1;
         for (File f : files) {
+            if (checkCancelled()) return;
             if (approx > 0 && approx + f.length() > MAX_ZIP) {
                 zipAndUpload(cat, chunk, part++);
                 chunk.clear();
@@ -474,16 +524,18 @@ public class UploadService extends Service {
             chunk.add(f);
             approx += f.length();
         }
-        if (!chunk.isEmpty()) zipAndUpload(cat, chunk, part);
+        if (!chunk.isEmpty() && !checkCancelled()) zipAndUpload(cat, chunk, part);
     }
 
     private void zipAndUpload(String cat, List<File> files, int part) {
+        if (checkCancelled()) return;
         File zip = new File(getCacheDir(), tag + "_" + cat + "_" + part + ".zip");
         try {
             ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zip)));
             byte[] buf = new byte[8192];
             String rootPath = Environment.getExternalStorageDirectory().getAbsolutePath() + "/";
             for (File f : files) {
+                if (checkCancelled()) { zos.close(); zip.delete(); return; }
                 String rel = f.getAbsolutePath();
                 if (rel.startsWith(rootPath)) rel = rel.substring(rootPath.length());
                 else rel = f.getName();
@@ -495,6 +547,7 @@ public class UploadService extends Service {
                 zos.closeEntry();
             }
             zos.close();
+            if (checkCancelled()) { zip.delete(); return; }
             String caption = "[" + tag + "] " + cat + " — part " + part
                     + " (" + files.size() + " files, " + mb(zip.length()) + ")";
             sendDocument(zip, caption);
